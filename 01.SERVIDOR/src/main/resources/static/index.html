@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EurekaBank - Sistema de Cajeros</title>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- WebSocket Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --indigo: #667eea;
+            --indigo-dark: #5568d3;
+            --green: #10b981;
+            --red: #ef4444;
+            --purple: #8b5cf6;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #1f2937;
+        }
+
+        /* Header */
+        .header {
+            background: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(10px);
+            padding: 1rem 2rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .header-logo {
+            font-size: 2rem;
+            color: var(--indigo);
+        }
+
+        .header-title h1 {
+            font-size: 1.5rem;
+            color: #1f2937;
+            font-weight: 700;
+        }
+
+        .header-title p {
+            font-size: 0.875rem;
+            color: #6b7280;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .cajero-selector {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .cajero-selector select {
+            padding: 0.5rem 1rem;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            cursor: pointer;
+            background: white;
+            transition: border-color 0.2s;
+        }
+
+        .cajero-selector select:focus {
+            outline: none;
+            border-color: var(--indigo);
+        }
+
+        .ws-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 600;
+        }
+
+        .ws-status.conectado {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .ws-status.desconectado {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .ws-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        .ws-indicator.conectado {
+            background: #10b981;
+        }
+
+        .ws-indicator.desconectado {
+            background: #ef4444;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        /* Container */
+        .container {
+            max-width: 1400px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+
+        /* Banner */
+        .banner-cuenta {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 16px;
+            padding: 2rem;
+            color: white;
+            margin-bottom: 2rem;
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+            display: none;
+        }
+
+        .banner-cuenta.visible {
+            display: block;
+        }
+
+        .banner-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .banner-codigo h2 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+        }
+
+        .banner-titular {
+            font-size: 1rem;
+            opacity: 0.9;
+        }
+
+        .banner-saldo {
+            text-align: right;
+        }
+
+        .banner-saldo-label {
+            font-size: 0.875rem;
+            opacity: 0.9;
+            margin-bottom: 0.25rem;
+        }
+
+        .banner-saldo-amount {
+            font-size: 2.5rem;
+            font-weight: 700;
+        }
+
+        /* Layout */
+        .main-layout {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 1.5rem;
+        }
+
+        /* Panel de Cuentas */
+        .cuentas-panel {
+            background: white;
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .cuentas-header h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+        }
+
+        .search-cuentas {
+            position: relative;
+            margin-bottom: 1rem;
+        }
+
+        .search-cuentas input {
+            width: 100%;
+            padding: 0.75rem 0.75rem 0.75rem 2.5rem;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 0.875rem;
+        }
+
+        .search-cuentas i {
+            position: absolute;
+            left: 0.75rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #9ca3af;
+        }
+
+        .cuentas-list {
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .cuenta-item {
+            padding: 0.75rem;
+            margin-bottom: 0.5rem;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 2px solid transparent;
+        }
+
+        .cuenta-item.disponible {
+            background: linear-gradient(135deg, #d1fae5, #ecfdf5);
+        }
+
+        .cuenta-item.bloqueada {
+            background: linear-gradient(135deg, #fca5a5, #fecaca) !important;
+            cursor: not-allowed;
+            border-color: #ef4444 !important;
+        }
+
+        .cuenta-item.selected {
+            border-color: var(--indigo);
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .cuenta-item:not(.bloqueada):hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .cuenta-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .cuenta-codigo {
+            font-size: 1rem;
+            font-weight: 700;
+            font-family: 'Courier New', monospace;
+        }
+
+        .cuenta-status-badge {
+            font-size: 0.75rem;
+            padding: 0.25rem 0.5rem;
+            border-radius: 12px;
+            font-weight: 600;
+        }
+
+        .cuenta-status-badge.disponible {
+            background: #10b981;
+            color: white;
+        }
+
+        .cuenta-status-badge.bloqueada {
+            background: #ef4444;
+            color: white;
+        }
+
+        .cuenta-titular {
+            font-size: 0.875rem;
+            color: #6b7280;
+            margin-bottom: 0.25rem;
+        }
+
+        .cuenta-saldo {
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--green);
+        }
+
+        /* Panel de Operaciones */
+        .operaciones-panel {
+            background: white;
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            min-height: 420px;
+        }
+
+        .operaciones-panel h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+        }
+
+        .operaciones-tabs {
+            display: flex;
+            gap: 0.5rem;
+            border-bottom: 2px solid #e5e7eb;
+            margin-bottom: 1.5rem;
+        }
+
+        .op-tab {
+            flex: 1;
+            padding: 0.75rem 1rem;
+            background: none;
+            border: none;
+            border-bottom: 3px solid transparent;
+            cursor: pointer;
+            font-weight: 600;
+            color: #6b7280;
+            transition: all 0.2s;
+        }
+
+        .op-tab.active {
+            color: var(--indigo);
+            border-bottom-color: var(--indigo);
+        }
+
+        .op-content {
+            display: none;
+        }
+
+        .op-content.active {
+            display: block;
+        }
+
+        .form-field {
+            margin-bottom: 1rem;
+        }
+
+        .form-field label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #374151;
+        }
+
+        .form-field input,
+        .form-field select {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+
+        .form-field input:focus,
+        .form-field select:focus {
+            outline: none;
+            border-color: var(--indigo);
+        }
+
+        .btn-realizar {
+            width: 100%;
+            padding: 1rem;
+            border: none;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 1rem;
+            color: white;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-top: 1rem;
+        }
+
+        .btn-realizar.deposito {
+            background: var(--green);
+        }
+
+        .btn-realizar.retiro {
+            background: var(--red);
+        }
+
+        .btn-realizar.transferencia {
+            background: var(--purple);
+        }
+
+        .btn-realizar:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+        }
+
+        /* Historial */
+        .historial-panel {
+            grid-column: 1 / -1;
+            background: white;
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            margin-top: 1.5rem;
+        }
+
+        .historial-panel h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+        }
+
+        .historial-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .movimiento-item {
+            padding: 1rem;
+            margin-bottom: 0.75rem;
+            border-radius: 10px;
+            border: 1px solid;
+        }
+
+        .movimiento-item.ingreso {
+            background: linear-gradient(135deg, #d1fae5, #ecfdf5);
+            border-color: #86efac;
+        }
+
+        .movimiento-item.egreso {
+            background: linear-gradient(135deg, #fecaca, #fee2e2);
+            border-color: #fca5a5;
+        }
+
+        .movimiento-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .movimiento-tipo {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .movimiento-tipo i {
+            font-size: 1rem;
+        }
+
+        .movimiento-tipo.ingreso i {
+            color: #10b981;
+        }
+
+        .movimiento-tipo.egreso i {
+            color: #ef4444;
+        }
+
+        .movimiento-tipo span {
+            font-weight: 500;
+            color: #1f2937;
+        }
+
+        .movimiento-monto {
+            font-weight: 700;
+            font-size: 1.125rem;
+        }
+
+        .movimiento-monto.ingreso {
+            color: #10b981;
+        }
+
+        .movimiento-monto.egreso {
+            color: #ef4444;
+        }
+
+        .movimiento-fecha {
+            font-size: 0.75rem;
+            color: #6b7280;
+            margin-top: 0.25rem;
+        }
+
+        .movimiento-fecha i {
+            margin-right: 0.25rem;
+        }
+
+        .movimiento-ref {
+            font-size: 0.75rem;
+            color: #6b7280;
+            margin-top: 0.25rem;
+        }
+
+        .movimiento-ref i {
+            margin-right: 0.25rem;
+        }
+
+        .historial-vacio {
+            text-align: center;
+            padding: 2rem;
+            color: #9ca3af;
+        }
+
+        .historial-vacio i {
+            font-size: 3rem;
+            margin-bottom: 0.5rem;
+            opacity: 0.3;
+        }
+
+        /* Toasts */
+        .toast-area {
+            position: fixed;
+            top: 80px;
+            right: 1rem;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .toast {
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            animation: slideIn 0.3s ease-out;
+        }
+
+        .toast.success { background: #10b981; }
+        .toast.error { background: #ef4444; }
+        .toast.warning { background: #f59e0b; }
+        .toast.info { background: #3b82f6; }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        /* Loading */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+
+        .loading-overlay.active {
+            display: flex;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    
+    <!-- Header -->
+    <header class="header">
+        <div class="header-left">
+            <i class="fas fa-university header-logo"></i>
+            <div class="header-title">
+                <h1>EurekaBank</h1>
+                <p>Sistema de Cajeros Automáticos</p>
+            </div>
+        </div>
+        
+        <div class="header-right">
+            <div class="cajero-selector">
+                <i class="fas fa-user-tie" style="color: var(--indigo);"></i>
+                <select id="cajeroSelect">
+                    <option value="0001">Cajero 1 (EMP0001)</option>
+                    <option value="0002">Cajero 2 (EMP0002)</option>
+                    <option value="0003">Cajero 3 (EMP0003)</option>
+                    <option value="0004">Cajero 4 (EMP0004)</option>
+                </select>
+            </div>
+            
+            <div id="wsStatus" class="ws-status desconectado">
+                <span class="ws-indicator desconectado"></span>
+                <span id="wsText">Desconectado</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Container -->
+    <div class="container">
+        <!-- Banner Cuenta Seleccionada -->
+        <div id="bannerCuenta" class="banner-cuenta">
+            <div class="banner-info">
+                <div>
+                    <p style="opacity: 0.9; margin-bottom: 0.25rem;">Cuenta Seleccionada</p>
+                    <h2 id="bannerCodigo">--------</h2>
+                    <p class="banner-titular" id="bannerTitular">--</p>
+                </div>
+                <div class="banner-saldo">
+                    <div class="banner-saldo-label">Saldo Disponible</div>
+                    <div class="banner-saldo-amount" id="bannerSaldo">$ 0.00</div>
+                    <div style="font-size: 0.75rem; opacity: 0.8;">Dólares Americanos (USD)</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Layout Principal -->
+        <div class="main-layout">
+            <!-- Panel Izquierdo: Cuentas -->
+            <aside class="cuentas-panel">
+                <div class="cuentas-header">
+                    <h3>Cuentas Activas</h3>
+                    <div class="search-cuentas">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="searchInput" placeholder="Buscar por código o titular...">
+                    </div>
+                </div>
+                <div id="cuentasList" class="cuentas-list">
+                    <!-- Se llenarán dinámicamente -->
+                </div>
+            </aside>
+
+            <!-- Panel Derecho: Operaciones e Historial -->
+            <div>
+                <!-- Operaciones -->
+                <section class="operaciones-panel">
+                    <h3>Operaciones Bancarias</h3>
+
+                    <div class="operaciones-tabs">
+                        <button class="op-tab active" onclick="cambiarTab('deposito', this)">
+                            <i class="fas fa-arrow-down"></i> Depósito
+                        </button>
+                        <button class="op-tab" onclick="cambiarTab('retiro', this)">
+                            <i class="fas fa-arrow-up"></i> Retiro
+                        </button>
+                        <button class="op-tab" onclick="cambiarTab('transferencia', this)">
+                            <i class="fas fa-exchange-alt"></i> Transferencia
+                        </button>
+                    </div>
+
+                    <!-- Tab Depósito -->
+                    <div id="deposito" class="op-content active">
+                        <div class="form-field">
+                            <label><i class="fas fa-credit-card" style="color: var(--indigo);"></i> Cuenta</label>
+                            <select id="depositoCuenta" required>
+                                <option value="">Seleccione una cuenta</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label><i class="fas fa-dollar-sign" style="color: var(--green);"></i> Monto</label>
+                            <input type="number" id="depositoMonto" placeholder="0.00" step="0.01">
+                        </div>
+                        <button class="btn-realizar deposito" onclick="realizarDeposito()">
+                            <i class="fas fa-check-circle"></i> Realizar Depósito
+                        </button>
+                    </div>
+
+                    <!-- Tab Retiro -->
+                    <div id="retiro" class="op-content">
+                        <div class="form-field">
+                            <label><i class="fas fa-credit-card" style="color: var(--indigo);"></i> Cuenta</label>
+                            <select id="retiroCuenta" required>
+                                <option value="">Seleccione una cuenta</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label><i class="fas fa-dollar-sign" style="color: var(--red);"></i> Monto</label>
+                            <input type="number" id="retiroMonto" placeholder="0.00" step="0.01">
+                        </div>
+                        <button class="btn-realizar retiro" onclick="realizarRetiro()">
+                            <i class="fas fa-check-circle"></i> Realizar Retiro
+                        </button>
+                    </div>
+
+                    <!-- Tab Transferencia -->
+                    <div id="transferencia" class="op-content">
+                        <div class="form-field">
+                            <label><i class="fas fa-building-columns" style="color: var(--purple);"></i> Cuenta Origen</label>
+                            <select id="transferenciaOrigen" required>
+                                <option value="">Seleccione cuenta origen</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label><i class="fas fa-building-columns" style="color: var(--purple);"></i> Cuenta Destino</label>
+                            <input type="text" id="cuentaDestino" placeholder="00000000">
+                        </div>
+                        <div class="form-field">
+                            <label><i class="fas fa-dollar-sign" style="color: var(--purple);"></i> Monto</label>
+                            <input type="number" id="transferenciaMonto" placeholder="0.00" step="0.01">
+                        </div>
+                        <button class="btn-realizar transferencia" onclick="realizarTransferencia()">
+                            <i class="fas fa-check-circle"></i> Realizar Transferencia
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Historial -->
+                <section class="historial-panel">
+                    <h3>Historial de Transacciones</h3>
+                    <div id="historialList" class="historial-list">
+                        <div style="text-align: center; padding: 3rem; color: #9ca3af;">
+                            <i class="fas fa-file-invoice" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.3;"></i>
+                            <p>Seleccione una cuenta para ver el historial</p>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Area -->
+    <div id="toastArea" class="toast-area"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="spinner"></div>
+    </div>
+
+    <script src="js/app.js"></script>
+</body>
+</html>
